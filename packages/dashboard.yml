@@ -31,6 +31,7 @@ logger:
 
 ota:
   - platform: esphome
+    id: ota_esphome
     password: $ota_password
 
 # Same as CLI builds (base.yml): makes the Wi-Fi fallback AP usable.

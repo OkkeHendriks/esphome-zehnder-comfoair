@@ -38,4 +38,19 @@ Here is a picture of the finished setup:
 |-----------------+     +----------------------+       +-------------+
 ```
 
+## Status LED
 
+The first matching row wins. "No data" means nothing received 15 s after boot, or 60 s of silence later on.
+
+| LED | Meaning |
+|-----|---------|
+| Rainbow sweep, two white flashes | Booting |
+| Purple, pulsing | Firmware update over Wi-Fi in progress |
+| Red, fast blink | Device error |
+| Red and blue, alternating | No data from the ventilation unit, Wi-Fi is connected |
+| Red, slow blink | No data from the ventilation unit and no Wi-Fi |
+| White, slow blink | Ventilation data fine, but no Wi-Fi |
+| Yellow, slow blink | Home Assistant (or another API client) not connected |
+| Green, very dim | All fine |
+
+Turn the `Status Led` switch off to keep the LED dark, including the boot pattern.

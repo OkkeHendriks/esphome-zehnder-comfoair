@@ -1,7 +1,19 @@
+# Reachable as q600.local
+substitutions:
+  device_name: q600
+
+esphome:
+  name_add_mac_suffix: false
+
+# Newer web page: click a sensor to see its graph
+web_server:
+  version: 3
+
 external_components: !include packages/external_components.yml
 
 packages:
   base: !include packages/base.yml
+  modulated_fan_speed: !include packages/modulated_fan_speed.yml
   device_base: !include boards/m5stack-atoms3.yml
 
 dashboard_import:

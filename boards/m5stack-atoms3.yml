@@ -6,33 +6,81 @@ substitutions:
   flash_size: 8MB
 
 # Board specific entities
-# Output that blinks the LED
-output:
-  - platform: template
-    id: status_output
-    type: binary
-    write_action:
+# Status LED colours, first match wins (see docs/m5stack-atoms3.md)
+globals:
+  - id: ota_running
+    type: bool
+    initial_value: "false"
+  - id: last_ventilation_frame_ms
+    type: uint32_t
+    initial_value: "0" # 0 = nothing received since boot
+
+# Remember when the ventilation unit last sent data
+canbus:
+  - id: !extend comfoair_canbus
+    on_frame:
+      - can_id: 0b00000000000000000000001000000
+        can_id_mask: 0b11111000000000011111111000000
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: id(last_ventilation_frame_ms) = millis();
+
+ota:
+  - id: !extend ota_esphome
+    on_begin:
+      - lambda: id(ota_running) = true;
+    on_progress:
+      # The main loop is blocked during an update, so drive the light from here
+      - lambda: id(led).loop();
+    on_error:
+      - lambda: id(ota_running) = false;
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
       - if:
           condition:
-            lambda: return (state);
+            switch.is_on: status_led_enabled
           then:
             - light.turn_on:
                 id: led
-                brightness: 70%
+                brightness: 100%
                 red: 100%
-                green: 0%
-                blue: 0%
-          else:
-            - light.turn_off: led
+                green: 100%
+                blue: 100%
+                effect: Boot
+            - delay: 2200ms
+            - script.execute: show_status
+
+script:
+  - id: show_status
+    then:
+      - light.turn_on:
+          id: led
+          brightness: 100%
+          red: 100%
+          green: 100%
+          blue: 100%
+          effect: Status
+
+switch:
+  - platform: template
+    id: status_led_enabled
+    name: "Status Led"
+    icon: mdi:led-on
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    turn_on_action:
+      - script.execute: show_status
+    turn_off_action:
+      - light.turn_off:
+          id: led
+          transition_length: 0s
 
 light:
-  # Enable status LED
-  - platform: status_led
-    output: status_output
-    name: "Status Led"
-    internal: true
-    entity_category: diagnostic
-
   #G35=RGB WS2812C-2020 (4x LEDs under the button)
   - platform: esp32_rmt_led_strip
     channel_colors: GRB
@@ -42,6 +90,54 @@ light:
     id: led
     name: "Led"
     entity_category: diagnostic
+    effects:
+      - addressable_lambda:
+          name: Boot
+          update_interval: 25ms
+          lambda: |-
+            static uint32_t start = 0;
+            if (initial_run)
+              start = millis();
+            const uint32_t t = millis() - start;
+            if (t < 1500) {
+              // one sweep through the rainbow
+              it.all() = light::ESPHSVColor(t * 255 / 1500, 255, 255);
+            } else {
+              // two white flashes, then dark
+              it.all() = (t < 2100 && (t - 1500) % 300 < 150) ? Color(255, 255, 255) : Color::BLACK;
+            }
+      - addressable_lambda:
+          name: Status
+          update_interval: 25ms
+          lambda: |-
+            const uint32_t now = millis();
+            const uint32_t last_frame = id(last_ventilation_frame_ms);
+            // 15 s grace after boot, 60 s of silence afterwards
+            const bool no_data = last_frame == 0 ? now > 15000 : now - last_frame > 60000;
+            const bool slow = now % 1500 < 500;
+            const bool fast = now % 250 < 125;
+
+            Color color(0, 70, 0);  // all fine: very dim green (gamma corrected)
+            if (id(ota_running)) {
+              const uint32_t phase = now % 1000;
+              const uint32_t level = 80 + (phase < 500 ? phase : 1000 - phase) * 175 / 500;
+              color = Color(160 * level / 255, 0, level);  // updating: pulsing purple
+            } else if (App.get_app_state() & STATUS_LED_ERROR) {
+              color = fast ? Color(255, 0, 0) : Color::BLACK;  // device error
+            } else if (no_data) {
+              // red = no ventilation data, followed by blue when Wi-Fi is fine
+              const uint32_t phase = now % 3000;
+              color = Color::BLACK;
+              if (phase < 500)
+                color = Color(255, 0, 0);
+              else if (phase >= 1500 && phase < 2000 && wifi::global_wifi_component->is_connected())
+                color = Color(0, 0, 255);
+            } else if (!wifi::global_wifi_component->is_connected()) {
+              color = slow ? Color(255, 255, 255) : Color::BLACK;  // no Wi-Fi
+            } else if (!api::global_api_server->is_connected()) {
+              color = slow ? Color(255, 180, 0) : Color::BLACK;  // no Home Assistant
+            }
+            it.all() = color;
 
 #G41=Button
 binary_sensor:
