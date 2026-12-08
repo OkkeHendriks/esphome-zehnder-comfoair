@@ -139,6 +139,19 @@ light:
             }
             it.all() = color;
 
+# Free memory (RAM) diagnostics
+debug:
+  update_interval: 30s
+
+sensor:
+  - platform: debug
+    free:
+      name: "Heap Free"
+    min_free:
+      name: "Heap Min Free" # lowest value since boot
+    block:
+      name: "Heap Largest Block"
+
 #G41=Button
 binary_sensor:
   - platform: gpio
