@@ -1,0 +1,62 @@
+# Poll an Awair Element's local API once a minute (enable "Local API" in the Awair app).
+# The address lives in secrets.yaml as awair_url.
+http_request:
+  timeout: 3s
+
+json:
+
+sensor:
+  - platform: template
+    id: bedroom_co2
+    name: "Bedroom CO2"
+    unit_of_measurement: "ppm"
+    device_class: carbon_dioxide
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: bedroom_temp
+    name: "Bedroom Temperature"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: bedroom_humidity
+    name: "Bedroom Humidity"
+    unit_of_measurement: "%"
+    device_class: humidity
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+
+interval:
+  - interval: 60s
+    startup_delay: 15s
+    then:
+      - http_request.get:
+          url: !secret awair_url
+          capture_response: true
+          max_response_buffer_size: 1kB
+          on_response:
+            then:
+              - lambda: |-
+                  const bool ok = response->status_code == 200 && json::parse_json(body, [](JsonObject root) -> bool {
+                    id(bedroom_co2).publish_state(root["co2"] | NAN);
+                    id(bedroom_temp).publish_state(root["temp"] | NAN);
+                    id(bedroom_humidity).publish_state(root["humid"] | NAN);
+                    return true;
+                  });
+                  if (!ok) {
+                    id(bedroom_co2).publish_state(NAN);
+                    id(bedroom_temp).publish_state(NAN);
+                    id(bedroom_humidity).publish_state(NAN);
+                  }
+          on_error:
+            then:
+              # Show a gap in the graph instead of repeating the last reading
+              - lambda: |-
+                  id(bedroom_co2).publish_state(NAN);
+                  id(bedroom_temp).publish_state(NAN);
+                  id(bedroom_humidity).publish_state(NAN);

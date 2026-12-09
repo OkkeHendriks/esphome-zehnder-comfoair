@@ -1,4 +1,10 @@
 packages:
   dashboard: !include packages/dashboard.yml
   modulated_fan_speed: !include packages/modulated_fan_speed.yml
+  airflow_constraints: !include packages/airflow_constraints.yml
+  unit_readback: !include packages/unit_readback.yml
   device_base: !include boards/m5stack-atoms3.yml
+
+# Do not restart every 15 minutes while Home Assistant is not connected
+api:
+  reboot_timeout: 0s

@@ -1,0 +1,36 @@
+# 24 h history graphs at http://q600.local/graphs (15 series x 1440 samples = 43 KB RAM)
+# Needs packages/bedroom_awair.yml (bedroom) and unit_readback.yml (pressure).
+graph_log:
+  interval: 60s
+  samples: 1440
+  panels:
+    - title: Temperature
+      unit: "°C"
+      series:
+        - {sensor: outdoor_air_temp, name: Outdoor, color: "#257de0"}
+        - {sensor: supply_air_temp, name: Supply, color: "#00b894"}
+        - {sensor: extract_air_temp, name: Extract, color: "#ec4647"}
+        - {sensor: exhaust_air_temp, name: Exhaust, color: "#f2a600"}
+        - {sensor: bedroom_temp, name: Bedroom, color: "#333333"}
+    - title: Airflow
+      unit: "m³/h"
+      series:
+        - {sensor: supply_fan_flow, name: Supply, color: "#00b894"}
+        - {sensor: exhaust_fan_flow, name: Exhaust, color: "#f2a600"}
+    - title: Pressure sensors
+      unit: "unit not documented"
+      series:
+        - {sensor: supply_pressure_sensor_flow, name: Supply, color: "#00b894"}
+        - {sensor: exhaust_pressure_sensor_flow, name: Exhaust, color: "#f2a600"}
+    - title: Humidity
+      unit: "%"
+      series:
+        - {sensor: outdoor_air_humidity, name: Outdoor, color: "#257de0"}
+        - {sensor: supply_air_humidity, name: Supply, color: "#00b894"}
+        - {sensor: extract_air_humidity, name: Extract, color: "#ec4647"}
+        - {sensor: exhaust_air_humidity, name: Exhaust, color: "#f2a600"}
+        - {sensor: bedroom_humidity, name: Bedroom, color: "#333333"}
+    - title: CO2
+      unit: "ppm"
+      series:
+        - {sensor: bedroom_co2, name: Bedroom, color: "#333333"}

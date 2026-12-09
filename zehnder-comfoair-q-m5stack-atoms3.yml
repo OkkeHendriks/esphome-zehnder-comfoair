@@ -5,6 +5,10 @@ substitutions:
 esphome:
   name_add_mac_suffix: false
 
+# Do not restart every 15 minutes while Home Assistant is not connected
+api:
+  reboot_timeout: 0s
+
 # Newer web page: click a sensor to see its graph
 web_server:
   version: 3
@@ -14,6 +18,10 @@ external_components: !include packages/external_components.yml
 packages:
   base: !include packages/base.yml
   modulated_fan_speed: !include packages/modulated_fan_speed.yml
+  airflow_constraints: !include packages/airflow_constraints.yml
+  unit_readback: !include packages/unit_readback.yml
+  bedroom_awair: !include packages/bedroom_awair.yml
+  graphs: !include packages/graphs.yml
   device_base: !include boards/m5stack-atoms3.yml
 
 dashboard_import:

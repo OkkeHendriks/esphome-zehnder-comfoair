@@ -3,6 +3,8 @@
 #include <esphome.h>
 #include "airflow_constraints.h"
 #include <cmath>
+#include <deque>
+#include <functional>
 
 using namespace esphome; // needed for ESP_LOGx to work
 using namespace esphome::canbus;
@@ -113,6 +115,46 @@ namespace zehnder_comfoair_q
         }
         void send_command(const std::vector<uint8_t> &command);
 
+        // Read requests (RMI). The unit replies on the same bus; one request is in flight at a time.
+        using RmiCallback = std::function<void(const std::vector<uint8_t> &)>;
+        void rmi_read(const std::vector<uint8_t> &command, RmiCallback callback, std::function<void()> on_failure = nullptr)
+        {
+            if (rmi_queue_.size() >= 32)
+                return;
+            rmi_queue_.push_back({command, std::move(callback), std::move(on_failure)});
+            rmi_next_();
+        }
+        // Feed every non-request RMI frame from node 0x01 addressed to this node.
+        void on_rmi_frame(uint32_t can_id, const std::vector<uint8_t> &data)
+        {
+            if (!rmi_busy_ || ((can_id >> 17) & 0x3) != rmi_sequence_)
+                return;
+            if (can_id & (1 << 15))
+            {
+                ESP_LOGW(TAG, "Request rejected by the unit: %s", format_hex_pretty(rmi_queue_.front().command).c_str());
+                if (rmi_queue_.front().on_failure)
+                    rmi_queue_.front().on_failure();
+                rmi_finish_();
+                return;
+            }
+            if (can_id & (1 << 14))
+            {
+                // Fragment: first byte is the index, 0x80 marks the last one.
+                if (data.empty() || (data[0] & 0x7f) != rmi_fragment_)
+                    return;
+                rmi_reply_.insert(rmi_reply_.end(), data.begin() + 1, data.end());
+                rmi_fragment_++;
+                if (!(data[0] & 0x80))
+                    return;
+            }
+            else
+            {
+                rmi_reply_ = data;
+            }
+            rmi_queue_.front().callback(rmi_reply_);
+            rmi_finish_();
+        }
+
         // keep template functions in here to make sure they get implemented for all required types by being used from lambdas inside yaml
 
         template <class T, typename U,
@@ -213,6 +255,43 @@ namespace zehnder_comfoair_q
         uint8_t command_sequence_number_ = 0;
 
         void send_can_message_(uint32_t can_id, bool remote_transmission_request, const std::vector<uint8_t> &data = {});
+
+        struct RmiRequest
+        {
+            std::vector<uint8_t> command;
+            RmiCallback callback;
+            std::function<void()> on_failure;
+        };
+        std::deque<RmiRequest> rmi_queue_;
+        std::vector<uint8_t> rmi_reply_;
+        bool rmi_busy_ = false;
+        uint8_t rmi_sequence_ = 0;
+        uint8_t rmi_fragment_ = 0;
+        void rmi_next_()
+        {
+            if (rmi_busy_ || rmi_queue_.empty())
+                return;
+            rmi_busy_ = true;
+            rmi_reply_.clear();
+            rmi_fragment_ = 0;
+            this->set_timeout("rmi_timeout", 1000, [this]()
+                              {
+                                  ESP_LOGW(TAG, "No reply to request: %s", format_hex_pretty(rmi_queue_.front().command).c_str());
+                                  if (rmi_queue_.front().on_failure)
+                                      rmi_queue_.front().on_failure();
+                                  rmi_finish_();
+                              });
+            send_command(rmi_queue_.front().command);
+            rmi_sequence_ = command_sequence_number_;
+        }
+        void rmi_finish_()
+        {
+            this->cancel_timeout("rmi_timeout");
+            rmi_queue_.pop_front();
+            rmi_busy_ = false;
+            this->set_timeout("rmi_next", 100, [this]()
+                              { rmi_next_(); });
+        }
     };
 }
 

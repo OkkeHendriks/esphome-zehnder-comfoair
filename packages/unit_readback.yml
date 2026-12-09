@@ -1,0 +1,479 @@
+# Values that are not in the default build: alarm/error state and settings read from
+# the unit, a few internal PDOs, and (guarded) editing of the airflow per fan level.
+# Only the airflow controls write to the unit.
+# Based on the reverse-engineered protocol notes in michaelarnauts/aiocomfoconnect.
+
+zehnder_comfoair_q:
+  request_ids: [17, 97, 98, 144, 145, 146, 228, 305, 306, 369]
+
+binary_sensor:
+  - platform: template
+    id: unit_alarm
+    name: "Alarm"
+    device_class: problem
+
+# Airflow per level is the installer's commissioning setting: editing is locked by default,
+# limits come from the unit, and the first values ever read are kept for restoring.
+globals:
+  - {id: airflow_unit, type: int, initial_value: "0"}
+  - {id: airflow_value, type: "std::array<int, 4>", initial_value: "{0, 0, 0, 0}"}
+  - {id: airflow_min, type: "std::array<int, 4>", initial_value: "{0, 0, 0, 0}"}
+  - {id: airflow_max, type: "std::array<int, 4>", initial_value: "{0, 0, 0, 0}"}
+  - {id: airflow_step, type: "std::array<int, 4>", initial_value: "{0, 0, 0, 0}"}
+  - {id: original_low, type: int, restore_value: true, initial_value: "0"}
+  - {id: original_medium, type: int, restore_value: true, initial_value: "0"}
+  - {id: original_high, type: int, restore_value: true, initial_value: "0"}
+
+switch:
+  - platform: template
+    id: airflow_editing
+    name: "Airflow Editing Unlocked"
+    icon: mdi:lock-open-variant
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - script.execute: relock_airflow
+    turn_off_action:
+      - script.stop: relock_airflow
+
+number:
+  - platform: template
+    id: flow_low_setting
+    name: "Airflow Setting Low"
+    unit_of_measurement: "m³/h"
+    min_value: 50
+    max_value: 600
+    step: 5
+    mode: box
+    entity_category: config
+    update_interval: never
+    set_action:
+      - script.execute:
+          id: write_airflow
+          property: 4
+          value: !lambda return x;
+          check_order: true
+  - platform: template
+    id: flow_medium_setting
+    name: "Airflow Setting Medium"
+    unit_of_measurement: "m³/h"
+    min_value: 50
+    max_value: 600
+    step: 5
+    mode: box
+    entity_category: config
+    update_interval: never
+    set_action:
+      - script.execute:
+          id: write_airflow
+          property: 5
+          value: !lambda return x;
+          check_order: true
+  - platform: template
+    id: flow_high_setting
+    name: "Airflow Setting High"
+    unit_of_measurement: "m³/h"
+    min_value: 50
+    max_value: 600
+    step: 5
+    mode: box
+    entity_category: config
+    update_interval: never
+    set_action:
+      - script.execute:
+          id: write_airflow
+          property: 6
+          value: !lambda return x;
+          check_order: true
+
+button:
+  - platform: template
+    name: "Restore Original Airflow"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          const int original[3] = {id(original_low), id(original_medium), id(original_high)};
+          if (original[0] == 0)
+            return;
+          // Order check off: the originals are consistent as a set, intermediate steps may not be
+          for (int i = 0; i < 3; i++)
+            id(write_airflow)->execute(4 + i, original[i], false);
+  - platform: template
+    name: "Refresh Settings"
+    entity_category: diagnostic
+    on_press:
+      - script.execute: read_unit_settings
+
+text_sensor:
+  - platform: template
+    id: airflow_result
+    name: "Airflow Last Change"
+    entity_category: config
+    update_interval: never
+  - platform: template
+    id: airflow_limits
+    name: "Airflow Limits"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: airflow_originals
+    name: "Airflow Original Low Medium High"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: pressure_sensor_exhaust
+    name: "Pressure Sensor Exhaust"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: pressure_sensor_supply
+    name: "Pressure Sensor Supply"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: comfonet_co2_sensor
+    name: "ComfoNet CO2 Sensor"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: active_errors
+    name: "Active Errors"
+    update_interval: never
+  - platform: template
+    id: profile_mode_setting
+    name: "Temperature Profile Mode"
+    entity_category: diagnostic
+    update_interval: never
+
+sensor:
+  - platform: template
+    id: target_temp_warm_setting
+    name: "Fixed Target Temperature Warm"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: target_temp_normal_setting
+    name: "Fixed Target Temperature Normal"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: target_temp_cool_setting
+    name: "Fixed Target Temperature Cool"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: flow_away_setting
+    name: "Airflow Setting Away"
+    unit_of_measurement: "m³/h"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: extract_valve_position
+    name: "Extract Valve Position"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: bypass_valve_position
+    name: "Bypass Valve Position"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: frost_unbalance
+    name: "Frost Protection Unbalance"
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: preheater_energy_ytd
+    name: "Preheater Energy YTD"
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: preheater_energy_total
+    name: "Preheater Energy Total"
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: preheater_power
+    name: "Preheater Power"
+    unit_of_measurement: "W"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: exhaust_pressure_sensor_flow
+    name: "Exhaust Pressure Sensor Flow"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: supply_pressure_sensor_flow
+    name: "Supply Pressure Sensor Flow"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: analog_input_1
+    name: "Analog Input 1"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+
+canbus:
+  - id: !extend comfoair_canbus
+    on_frame:
+      # Replies to our own read requests: from node 0x01 to node 0x2a, not a request
+      - can_id: 0x1F000A81
+        can_id_mask: 0x1F010FFF
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: id(comfoair)->on_rmi_frame(can_id, x);
+      # CO2 sensor levels, PDO 1024-1031 (sent by a separate sensor node, if there is one)
+      - can_id: 0x01000040
+        can_id_mask: 0x1FFE0040
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 2)
+                id(comfonet_co2_sensor).publish_state("Zone " + to_string(((can_id >> 14) & 7) + 1) + ": " +
+                                                      to_string(x[0] | (x[1] << 8)) + " ppm");
+      - can_id: 0x044040 # PDO 17
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 1) id(unit_alarm).publish_state(x[0] != 0);
+      - can_id: 0x184040 # PDO 97
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 2) id(extract_valve_position).publish_state((x[0] | (x[1] << 8)) * 0.1f);
+      - can_id: 0x188040 # PDO 98
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 2) id(bypass_valve_position).publish_state((x[0] | (x[1] << 8)) * 0.1f);
+      - can_id: 0x390040 # PDO 228
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 1) id(frost_unbalance).publish_state(x[0]);
+      - can_id: 0x0240040 # PDO 144
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 2) id(preheater_energy_ytd).publish_state(x[0] | (x[1] << 8));
+      - can_id: 0x0244040 # PDO 145
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 2) id(preheater_energy_total).publish_state(x[0] | (x[1] << 8));
+      - can_id: 0x0248040 # PDO 146
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 2) id(preheater_power).publish_state(x[0] | (x[1] << 8));
+      - can_id: 0x04C4040 # PDO 305
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 2) id(exhaust_pressure_sensor_flow).publish_state(x[0] | (x[1] << 8));
+      - can_id: 0x04C8040 # PDO 306
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 2) id(supply_pressure_sensor_flow).publish_state(x[0] | (x[1] << 8));
+      - can_id: 0x05C4040 # PDO 369
+        can_id_mask: 0x1fffffc0
+        use_extended_id: true
+        remote_transmission_request: false
+        then:
+          - lambda: |-
+              if (x.size() == 1) id(analog_input_1).publish_state(x[0]);
+
+interval:
+  - interval: 5min
+    startup_delay: 30s
+    then:
+      - script.execute: read_unit_settings
+
+script:
+  - id: relock_airflow
+    mode: restart
+    then:
+      - delay: 5min
+      - switch.turn_off: airflow_editing
+
+  - id: read_airflow
+    mode: queued
+    then:
+      - lambda: |-
+          // Airflow unit: 1 = kg/h, 2 = l/s, 3 = m3/h
+          id(comfoair)->rmi_read({0x01, 0x1e, 0x01, 0x10, 0x0e}, [](const std::vector<uint8_t> &r) {
+            if (r.size() == 1)
+              id(airflow_unit) = r[0];
+          });
+          // Type 0x70 returns value, minimum, maximum and step in one reply
+          for (uint8_t i = 0; i < 4; i++) {
+            id(comfoair)->rmi_read({0x01, 0x1e, 0x01, 0x70, uint8_t(3 + i)}, [i](const std::vector<uint8_t> &r) {
+              if (r.size() != 8)
+                return;
+              auto word = [&r](int n) { return int(int16_t(r[2 * n] | (r[2 * n + 1] << 8))); };
+              id(airflow_value)[i] = word(0);
+              id(airflow_min)[i] = word(1);
+              id(airflow_max)[i] = word(2);
+              id(airflow_step)[i] = word(3);
+              if (i == 0) {
+                id(flow_away_setting).publish_state(word(0));
+                return;
+              }
+              if (i == 1) {
+                id(flow_low_setting).publish_state(word(0));
+                if (id(original_low) == 0) id(original_low) = word(0);
+              } else if (i == 2) {
+                id(flow_medium_setting).publish_state(word(0));
+                if (id(original_medium) == 0) id(original_medium) = word(0);
+              } else {
+                id(flow_high_setting).publish_state(word(0));
+                if (id(original_high) == 0) id(original_high) = word(0);
+                std::string limits;
+                const char *names[4] = {"Away", "Low", "Medium", "High"};
+                for (int n = 0; n < 4; n++)
+                  limits += std::string(n ? ", " : "") + names[n] + " " + to_string(id(airflow_min)[n]) + "-" +
+                            to_string(id(airflow_max)[n]) + " step " + to_string(id(airflow_step)[n]);
+                id(airflow_limits).publish_state(limits);
+                id(airflow_originals).publish_state(to_string(id(original_low)) + " / " + to_string(id(original_medium)) +
+                                                    " / " + to_string(id(original_high)));
+              }
+            });
+          }
+
+  - id: write_airflow
+    mode: queued
+    parameters:
+      property: int
+      value: float
+      check_order: bool
+    then:
+      - lambda: |-
+          // property 4/5/6 = Low/Medium/High (3 = Away is not editable here)
+          const int i = property - 3;
+          const long wanted = std::isfinite(value) ? lroundf(value) : -1;
+          std::string refusal;
+          if (!id(airflow_editing).state)
+            refusal = "Refused: turn on Airflow Editing Unlocked first";
+          else if (i < 1 || i > 3 || id(airflow_max)[i] == 0 || id(airflow_unit) != 3)
+            refusal = "Refused: limits not read yet, or the unit does not use m3/h";
+          else if (wanted < id(airflow_min)[i] || wanted > id(airflow_max)[i])
+            refusal = "Refused: outside " + to_string(id(airflow_min)[i]) + "-" + to_string(id(airflow_max)[i]);
+          else if (id(airflow_step)[i] > 0 && (wanted - id(airflow_min)[i]) % id(airflow_step)[i] != 0)
+            refusal = "Refused: use steps of " + to_string(id(airflow_step)[i]);
+          else if (check_order && (wanted < id(airflow_value)[i - 1] || (i < 3 && wanted > id(airflow_value)[i + 1])))
+            refusal = "Refused: keep Away <= Low <= Medium <= High";
+
+          if (!refusal.empty()) {
+            ESP_LOGW("airflow", "%s", refusal.c_str());
+            id(airflow_result).publish_state(refusal);
+          } else {
+            const std::string what = std::string(i == 1 ? "Low" : i == 2 ? "Medium" : "High") + " " +
+                                     to_string(id(airflow_value)[i]) + " -> " + to_string(int(wanted));
+            id(comfoair)->rmi_read(
+                {0x03, 0x1e, 0x01, uint8_t(property), uint8_t(wanted), uint8_t(wanted >> 8)},
+                [what](const std::vector<uint8_t> &) { id(airflow_result).publish_state("Accepted: " + what); },
+                [what]() { id(airflow_result).publish_state("FAILED (rejected or no reply): " + what); });
+          }
+          // Always show what the unit really holds, also after a refusal or failure
+          id(read_airflow)->execute();
+
+  - id: read_unit_settings
+    then:
+      - lambda: |-
+          // GETACTIVEERRORS (80 03 01): 32-byte bit set, bit n = error n
+          id(comfoair)->rmi_read({0x80, 0x03, 0x01}, [](const std::vector<uint8_t> &r) {
+            if (r.size() != 32)
+              return;
+            std::string text;
+            for (int n = 0; n < 256; n++) {
+              if (!(r[n / 8] & (1 << (n % 8))))
+                continue;
+              const char *name = n == 77 ? "Replace filters now" : n == 78 ? "Replace or clean external filter"
+                               : n == 79 ? "Order new filters" : n == 80 ? "Service mode"
+                               : n == 89 ? "Bypass in manual mode" : n == 99 ? "Configuration error"
+                               : n == 101 ? "ComfoNet error" : "Error";
+              if (!text.empty())
+                text += ", ";
+              text += std::string(name) + " (" + to_string(n) + ")";
+            }
+            id(active_errors).publish_state(text.empty() ? "None" : text.substr(0, 250));
+          });
+
+          // Get one property value: 01 unit subunit 10 property
+          auto read = [](uint8_t unit, uint8_t property, std::function<void(int)> publish) {
+            id(comfoair)->rmi_read({0x01, unit, 0x01, 0x10, property}, [publish](const std::vector<uint8_t> &r) {
+              if (r.size() == 1)
+                publish(r[0]);
+              else if (r.size() == 2)
+                publish(int16_t(r[0] | (r[1] << 8)));
+            });
+          };
+          // TEMPHUMCONTROL (0x1D). 0/1/2 = off / auto only / on
+          auto option = [](int v) { return v == 0 ? "Off" : v == 1 ? "Auto only" : "On"; };
+          read(0x1d, 0x04, [option](int v) { if (v >= 0 && v <= 2) id(temperature_passive_select).publish_state(option(v)); });
+          read(0x1d, 0x06, [option](int v) { if (v >= 0 && v <= 2) id(humidity_comfort_select).publish_state(option(v)); });
+          read(0x1d, 0x07, [option](int v) { if (v >= 0 && v <= 2) id(humidity_protection_select).publish_state(option(v)); });
+          read(0x1d, 0x08, [](int v) { id(profile_mode_setting).publish_state(v == 0 ? "Adaptive" : v == 1 ? "Fixed" : "Unknown"); });
+          read(0x1d, 0x0a, [](int v) { id(target_temp_warm_setting).publish_state(v * 0.1f); });
+          read(0x1d, 0x0b, [](int v) { id(target_temp_normal_setting).publish_state(v * 0.1f); });
+          read(0x1d, 0x0c, [](int v) { id(target_temp_cool_setting).publish_state(v * 0.1f); });
+          id(read_airflow)->execute();
+          // PRESSURESENSOR (0x23) property 2 = "sensor present"; subunit 1 exhaust, 2 supply
+          for (uint8_t sub = 1; sub <= 2; sub++) {
+            id(comfoair)->rmi_read({0x01, 0x23, sub, 0x10, 0x02}, [sub](const std::vector<uint8_t> &r) {
+              if (r.size() != 1)
+                return;
+              auto *target = sub == 1 ? id(pressure_sensor_exhaust) : id(pressure_sensor_supply);
+              target->publish_state(r[0] ? "Present" : "Not present");
+            });
+          }
+          // Ask for CO2 levels; only a connected sensor answers
+          if (!id(comfonet_co2_sensor).has_state())
+            id(comfonet_co2_sensor).publish_state("None seen");
+          for (uint16_t pdo = 1024; pdo <= 1031; pdo++)
+            id(comfoair)->request_pdo(pdo);

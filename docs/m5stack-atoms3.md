@@ -38,6 +38,30 @@ Here is a picture of the finished setup:
 |-----------------+     +----------------------+       +-------------+
 ```
 
+## Settings read from the unit
+
+`packages/unit_readback.yml` shows the alarm flag, active error numbers, temperature
+and humidity control settings, fixed target temperatures and the airflow per level.
+It reads at boot, every 5 minutes and on `Refresh Settings`.
+
+### Editing airflow per level
+
+Low, Medium and High can be changed. **These are the installer's commissioned
+settings and affect the ventilation balance.** Turn on `Airflow Editing Unlocked`
+first (it locks again after 5 minutes). Values outside the unit's own limits or
+step, or that break Away <= Low <= Medium <= High, are refused. The first values
+ever read are kept and `Restore Original Airflow` writes them back. Changing a
+value does not switch the fan to that level.
+
+## Graphs
+
+Builds from `zehnder-comfoair-q-m5stack-atoms3.yml` serve temperature, airflow and
+humidity graphs at `http://q600.local/graphs`. The device keeps one sample a
+minute for 24 hours in RAM, so the history is lost when it restarts.
+
+The build also polls an Awair Element (`awair_url` in `secrets.yaml`) for bedroom
+temperature, humidity and CO2.
+
 ## Status LED
 
 The first matching row wins. "No data" means nothing received 15 s after boot, or 60 s of silence later on.
